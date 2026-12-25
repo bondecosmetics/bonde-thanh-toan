@@ -61,7 +61,7 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 .op.act,.op:hover{background:var(--soft)}
 .op.new{color:var(--blue);font-weight:700}
 .own{display:grid;grid-template-columns:100px minmax(0,1fr) auto;gap:6px;align-items:end;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
-.own .nm{grid-column:1/-1}
+.own .nm,.own .ft{grid-column:1/-1}
 .own label{margin-top:0}
 .kin{position:relative}
 .kin input{padding-right:24px;text-align:right}
@@ -83,8 +83,10 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 .eng{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;margin-top:6px}
 .eng select{width:auto;font-size:12.5px}
 .empty{color:var(--mute);text-align:center;padding:10px 0;font-size:13px}
-.ex{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
-.ex .t{flex:1}
+.ex{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.ex .t{flex:1 1 140px}
+.ex textarea{flex:1 1 100%;font-size:13px}
+.io [data-fromt]{flex:1 1 180px;width:auto;min-height:32px;padding:3px 10px;font-size:12.5px}
 .ex .t small{display:block;color:var(--mute);font-size:11.5px}
 .pr2{white-space:nowrap;font-weight:600;text-align:right}
 #extras{margin-top:6px}
@@ -93,7 +95,7 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 .seg{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}
 .seg label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin:0;font-weight:500;cursor:pointer;min-height:36px;font-size:13px}
 .seg input[type=radio]{width:16px;height:16px;margin:0}
-#ht-wrap{width:110px}
+#ht-wrap,#fs-wrap{width:110px}
 .seg.bad label{border-color:var(--red)}
 /* hoá đơn */
 .rc{position:sticky;top:56px}
@@ -189,9 +191,13 @@ Thảo Lê 0987686868
       <div class="seg">
         <label><input type="radio" name="ship" value="jt18"> J&amp;T · 18k</label>
         <label><input type="radio" name="ship" value="jt22"> J&amp;T · 22k</label>
+        <label><input type="radio" name="ship" value="free"> Freeship</label>
+        <div class="kin" id="fs-wrap"><input type="text" id="fs" inputmode="numeric" placeholder="Trị giá" aria-label="Phí ship shop trả thay khách (nghìn đồng)"></div>
         <label><input type="radio" name="ship" value="ht"> Hoả tốc</label>
         <div class="kin" id="ht-wrap"><input type="text" id="ht" inputmode="numeric" placeholder="Phí ship" aria-label="Phí ship hoả tốc (nghìn đồng)"></div>
+        <button class="tg" id="ht-later" aria-pressed="false">Check phí ship khi ship sau</button>
       </div>
+      <p class="hint" id="ship-hint" style="margin-top:4px"></p>
     </section>
 
     <section class="step">
@@ -205,6 +211,7 @@ Thảo Lê 0987686868
         <div class="nm"><label for="o-name">Sản phẩm ngoài danh sách</label><input type="text" id="o-name" placeholder="Tên sản phẩm order"></div>
         <div><label for="o-price">Giá</label><div class="kin"><input type="text" id="o-price" inputmode="numeric" placeholder="0"></div></div>
         <div><label for="o-from">Loại hàng</label><select id="o-from"></select></div>
+        <div class="ft" id="o-fromt-wrap" style="display:none"><label for="o-fromt">Loại hàng tuỳ chỉnh</label><input type="text" id="o-fromt" placeholder="VD: Order Pháp · 2–3 tuần về hàng"></div>
         <button class="add" id="o-add">Thêm</button>
       </div>
       <div id="items"></div>
@@ -215,7 +222,12 @@ Thảo Lê 0987686868
       <select id="ex-add" aria-label="Thêm hộp quà, túi hoặc thiệp"></select>
       <div id="extras"></div>
       <div id="freebag"></div>
-      <div id="cardbox"></div>
+    </section>
+
+    <section class="step">
+      <h2>Ghi chú</h2>
+      <textarea id="note" rows="2" aria-label="Ghi chú nội bộ" placeholder="VD: Khách cần gấp trước thứ 6, gói kỹ giúp"></textarea>
+      <p class="hint" style="margin-top:3px">Tự lên đầu tin gửi nhóm Nổ đơn. Không hiện trong hoá đơn và tin gửi khách.</p>
     </section>
   </div>
 
@@ -261,9 +273,10 @@ Thảo Lê 0987686868
 {
 // qr: mã định danh lấy từ QR gốc của shop (ACB)
 const BANK = {name: 'ACB', bin: '970416', acct: 'PHATLOC28950857', qr: 'PHATLOC28950857', holder: 'NGUYEN ANH THU'};
-const SHIP = {jt18: ['J&T Express', 18000], jt22: ['J&T Express', 22000], ht: ['Hoả tốc', 0]};
+const SHIP = {jt18: ['J&T Express', 18000], jt22: ['J&T Express', 22000], free: ['', 0], ht: ['Hoả tốc', 0]};
 const SRC = ['TikTok', 'Instagram', 'Zalo'];
-const FROM = {san: ['Có sẵn', ''], kr: ['Order Hàn/Nhật', '5–7 ngày về hàng'], us: ['Order Mỹ', '4–5 tuần về hàng']};
+const FROM = {san: ['Có sẵn', ''], kr: ['Order Hàn/Nhật', '5–7 ngày về hàng'], pho: ['Order phố Nhật/Hàn', '10–14 ngày về hàng'], us: ['Order Mỹ', '4–5 tuần về hàng'], tuy: ['Tuỳ chỉnh', '']};
+const fromText = it => it.from === 'san' ? '' : it.from === 'tuy' ? (it.fromT || '').trim() || 'Order' : FROM[it.from].join(' · ');
 const ST = {lam: 'Đang làm', gui: 'Đã gửi khách', no: 'Đã nổ đơn'};
 
 // Bảng giá shop gửi (đơn vị nghìn đồng). 0 = chưa có giá, nhập khi bán.
@@ -402,14 +415,19 @@ const PRODUCTS = Object.keys(PRICE).filter(n => !/^thiệp/i.test(n))
   .map(n => ({n, k: PRICE[n], cat: RULES.find(([, f]) => f(n))[0]}))
   .sort((a, b) => ORDER.indexOf(a.cat) - ORDER.indexOf(b.cat) || a.n.localeCompare(b.n, 'vi'));
 
+// a = tên cũ, dùng để đổi đơn đã lưu và nhận diện khi dán tin
 const EXTRAS = [
-  {n:'Túi YSL đen nhỏ', k:50, bag:true, g:'Túi'}, {n:'Túi YSL đen lớn', k:50, bag:true, g:'Túi'},
-  {n:'Túi DIOR', s:'Size vừa dây vải', k:50, bag:true, g:'Túi'}, {n:'Túi giấy Dior lớn', s:'Thắt nơ', k:60, bag:true, g:'Túi'},
-  {n:'Hộp quà ĐEN nhỏ đựng Son', k:80, g:'Hộp quà'}, {n:'Hộp quà HỒNG nhỏ đựng Son', k:80, g:'Hộp quà'},
-  {n:'Hộp quà YSL nhỏ', s:'1–2 son', k:120, g:'Hộp quà'}, {n:'Hộp quà YSL Lớn', s:'3–5 món', k:200, g:'Hộp quà'},
-  {n:'Hộp quà Hồng Hoa Lan', k:80, g:'Hộp quà'}, {n:'Hộp quà Salovepas', k:100, g:'Hộp quà'}, {n:'Hộp quà Hồng kèm Hoa & Khay son', k:150, g:'Hộp quà'},
-  {n:'Set Box YSL Love Light Collection 2026 (1 son)', k:380, g:'Hộp quà'}, {n:'Set hộp quà kèm túi YSL Valentine - 1 cushion + 1 son', k:380, g:'Hộp quà'},
-  {n:'Thiệp khắc Laser', k:35, g:'Thiệp'},
+  {n:'Túi giấy YSL ngang nhỏ', a:'Túi YSL đen nhỏ', k:50, bag:true, g:'Túi'}, {n:'Túi giấy YSL ngang lớn', a:'Túi YSL đen lớn', k:50, bag:true, g:'Túi'},
+  {n:'Túi giấy YSL dọc nhỏ', k:50, bag:true, g:'Túi'},
+  {n:'Túi giấy Dior size vừa, dây vải', a:'Túi DIOR', k:50, bag:true, g:'Túi'}, {n:'Túi giấy Dior size lớn, thắt nơ', a:'Túi giấy Dior lớn', k:60, bag:true, g:'Túi'},
+  {n:'Hộp quà YSL size nhỏ (1–2 son)', a:'Hộp quà YSL nhỏ', k:120, g:'Hộp quà'}, {n:'Hộp quà YSL size lớn (3–5 món)', a:'Hộp quà YSL Lớn', k:200, g:'Hộp quà'},
+  {n:'Hộp quà nhỏ màu đen (vừa 1 cây son)', a:'Hộp quà ĐEN nhỏ đựng Son', k:80, g:'Hộp quà'}, {n:'Hộp quà nhỏ màu hồng (vừa 1 cây son)', a:'Hộp quà HỒNG nhỏ đựng Son', k:80, g:'Hộp quà'},
+  {n:'Hộp quà Hoa Lan size vừa', a:'Hộp quà Hồng Hoa Lan', k:80, g:'Hộp quà'}, {n:'Hộp quà SALOVEPAS', a:'Hộp quà Salovepas', k:80, g:'Hộp quà'},
+  {n:'Hộp quà kèm hoa & khay son', a:'Hộp quà Hồng kèm Hoa & Khay son', k:150, g:'Hộp quà'},
+  {n:'Hộp quà kèm túi YSL Love Light (1 son)', a:'Set Box YSL Love Light Collection 2026 (1 son)', k:380, g:'Hộp quà'},
+  {n:'Hộp quà kèm túi YSL Valentine (1 cushion + 1 son)', a:'Set hộp quà kèm túi YSL Valentine - 1 cushion + 1 son', k:380, g:'Hộp quà'},
+  {n:'Thiệp khắc laser', a:'Thiệp khắc Laser', k:35, card:true, g:'Thiệp'},
+  {n:'Thiệp viết tay', k:0, card:true, g:'Thiệp'}, // k:0 = luôn miễn phí
 ];
 const ENG = {name: ['Khắc tên', 50], full: ['Khắc full cây', 80]};
 
@@ -450,11 +468,13 @@ function fmtAddr(s) {
 }
 
 // ── nhiều đơn song song trong ca: mỗi đơn lưu riêng trên máy ──
-const fresh = () => ({items: [], ex: {}, freeBag: '', card: '', c: {name: '', phone: '', addr: ''}, ship: 'jt22', ht: '', src: '', pay: 'chua', coc: '', cocPct: '100'});
+const fresh = () => ({items: [], ex: {}, freeBag: '', c: {name: '', phone: '', addr: ''}, note: '', ship: 'jt22', ht: '', htLater: false, fs: '', src: '', pay: 'chua', coc: '', cocPct: '100'});
 // mức cọc trước khi chưa thanh toán: % tổng đơn, hoặc 'tuy' = nhập số tiền
 const PCTS = ['30', '50', '80', '100'];
+// cọc số tiền cố định: k50 = 50 nghìn đồng
+const FIXED = ['k50', 'k100'];
 const DK = 'bonde-don';
-const isEmpty = s => !s.items.length && !s.c.name.trim() && !s.c.phone.trim() && !Object.values(s.ex).some(v => v.q);
+const isEmpty = s => !s.items.length && !(s.note || '').trim() && !s.c.name.trim() && !s.c.phone.trim() && !Object.values(s.ex).some(v => v.q);
 let D = ls(DK);
 if (!D || !Array.isArray(D.list) || !D.list.length) {
   const old = ls('bonde-bg4'), t0 = Date.now();
@@ -471,8 +491,17 @@ function loadOrder() {
   // đơn cũ đã nhập số cọc tay thì giữ ở chế độ tuỳ chỉnh
   if (raw.cocPct === undefined && raw.pay === 'chua' && num(raw.coc)) S.cocPct = 'tuy';
   S.cocPct = String(S.cocPct);
-  if (!PCTS.includes(S.cocPct) && S.cocPct !== 'tuy') S.cocPct = '100';
+  if (!PCTS.includes(S.cocPct) && !FIXED.includes(S.cocPct) && S.cocPct !== 'tuy') S.cocPct = '100';
   S.c = Object.assign({name: '', phone: '', addr: ''}, S.c);
+  S.ex = Object.assign({}, S.ex);
+  EXTRAS.forEach(e => {
+    if (!e.a) return;
+    if (S.ex[e.a]) { S.ex[e.n] = S.ex[e.n] || S.ex[e.a]; delete S.ex[e.a]; }
+    if (S.freeBag === e.a) S.freeBag = e.n;
+  });
+  // đơn cũ có lời chúc thiệp viết tay ở ô riêng: chuyển vào danh sách phụ kiện
+  if ((S.card || '').trim()) S.ex['Thiệp viết tay'] = {q: 1, text: S.card};
+  delete S.card;
   if (!SHIP[S.ship]) S.ship = 'jt22';
   if (!['chua', 'coc', 'full'].includes(S.pay)) S.pay = 'chua';
   cur().S = S;
@@ -511,10 +540,10 @@ function delOrder() {
 }
 
 $('o-from').innerHTML = Object.entries(FROM).map(([k, [t, d]]) => `<option value="${k}" ${k === 'kr' ? 'selected' : ''}>${t}${d ? ' · ' + d.replace(' về hàng', '') : ''}</option>`).join('');
-$('ex-add').innerHTML = `<option value="">+ Chọn hộp quà, túi hoặc thiệp…</option>` + ['Túi', 'Hộp quà', 'Thiệp'].map(g => `<optgroup label="${g}">${EXTRAS.map((e, i) => e.g === g ? `<option value="${i}">${esc(e.n)}${e.s ? ' (' + esc(e.s) + ')' : ''} · ${e.k}k</option>` : '').join('')}</optgroup>`).join('');
+$('ex-add').innerHTML = `<option value="">+ Chọn hộp quà, túi hoặc thiệp…</option>` + ['Túi', 'Hộp quà', 'Thiệp'].map(g => `<optgroup label="${g}">${EXTRAS.map((e, i) => e.g === g ? `<option value="${i}">${esc(e.n)}${e.s ? ' (' + esc(e.s) + ')' : ''} · ${e.k ? e.k + 'k' : 'miễn phí'}</option>` : '').join('')}</optgroup>`).join('');
 
 // ── tìm kiếm ──
-const hay = p => fold(p.n + ' ' + p.cat).replace(/make ?up for ?ever/g, m => m + ' mufe');
+const hay = p => fold(p.n + ' ' + (p.a || '') + ' ' + p.cat).replace(/make ?up for ?ever/g, m => m + ' mufe');
 let act = 0, opts = [];
 function renderDD() {
   const q = fold($('q').value.trim()), toks = q.split(/\s+/).filter(Boolean);
@@ -533,8 +562,8 @@ function renderDD() {
 }
 const openDD = v => { $('dd').classList.toggle('open', v); $('q').setAttribute('aria-expanded', v); };
 function pushLine(n, k, cat, from, q = 1) { const it = {u: uid++, n, cat, k, q, from, eng: 'none', text: ''}; S.items.push(it); return it; }
-function addLine(n, k, cat, from) {
-  const it = pushLine(n, k, cat, from); renderAll();
+function addLine(n, k, cat, from, fromT = '') {
+  const it = pushLine(n, k, cat, from); if (from === 'tuy') it.fromT = fromT; renderAll();
   if (!k) { const el = document.querySelector(`[data-u="${it.u}"] [data-k]`); if (el) el.focus(); }
 }
 function pick(i) {
@@ -556,7 +585,7 @@ document.addEventListener('mousedown', e => { if (!e.target.closest('.combo')) o
 $('o-add').addEventListener('click', () => {
   const n = $('o-name').value.trim(); if (!n) { $('o-name').classList.add('bad'); $('o-name').focus(); return; }
   $('o-name').classList.remove('bad');
-  addLine(n, num($('o-price').value), 'Ngoài danh sách', $('o-from').value);
+  addLine(n, num($('o-price').value), 'Ngoài danh sách', $('o-from').value, $('o-fromt').value.trim());
   $('o-name').value = ''; $('o-price').value = '';
 });
 
@@ -569,7 +598,7 @@ function findProduct(line) {
   if (!toks.length) return null;
   const codes = toks.filter(t => /\d/.test(t));
   let best = null, bs = 0;
-  for (const p of PRODUCTS.concat(EXTRAS.map(e => ({n: e.n, k: e.k, cat: 'extra'})))) {
+  for (const p of PRODUCTS.concat(EXTRAS.map(e => ({n: e.n, a: e.a, k: e.k, cat: 'extra'})))) {
     const h = ' ' + hay(p).replace(/[^a-z0-9 ]/g, ' ') + ' ';
     if (codes.some(c => !h.includes(' ' + c + ' '))) continue;
     const s = toks.filter(t => h.includes(' ' + t + ' ') || (t.length > 3 && h.includes(t))).length;
@@ -645,7 +674,9 @@ function renderItems() {
         <button class="x" data-del aria-label="Bỏ dòng này">×</button></div>
       <div class="io">
         <select data-from aria-label="Hàng có sẵn hay order">${Object.entries(FROM).map(([k, [t, d]]) => `<option value="${k}" ${it.from === k ? 'selected' : ''}>${t}${d ? ' · ' + d.replace(' về hàng', '') : ''}</option>`).join('')}</select>
+        ${it.from === 'tuy' ? `<input type="text" data-fromt value="${esc(it.fromT || '')}" placeholder="VD: Order Pháp · 2–3 tuần về hàng" aria-label="Loại hàng tuỳ chỉnh">` : ''}
         <button class="tg" data-eng aria-pressed="${it.eng !== 'none'}">${it.eng !== 'none' ? 'Có khắc tên' : '+ Khắc tên'}</button>
+        ${it.eng !== 'none' ? `<button class="tg" data-efree aria-pressed="${!!it.engFree}">${it.engFree ? 'Free khắc ✓' : 'Free khắc'}</button>` : ''}
         <button class="tg" data-disc aria-pressed="${!!it.dcOn}">${it.dcOn ? 'Có giảm giá' : '+ Giảm giá'}</button>
       </div>
       ${it.dcOn ? `<div class="eng">
@@ -661,18 +692,16 @@ function renderItems() {
 function renderExtras() {
   $('extras').innerHTML = EXTRAS.map((e, i) => [e, i, S.ex[e.n]]).filter(([, , v]) => v && v.q > 0).map(([e, i, v]) =>
     `<div class="ex" data-x="${i}"><div class="t">${esc(e.n)}${e.s ? `<small>${esc(e.s)}</small>` : ''}</div>
-      <div class="pr2">${vnd(e.k * 1000 * v.q)}</div>
-      <div class="qty"><button data-xq="-1" aria-label="Bớt">−</button><span>${v.q}</span><button data-xq="1" aria-label="Thêm">+</button></div></div>`).join('');
+      ${e.k ? `<button class="tg" data-xfree aria-pressed="${!!v.free}">${v.free ? 'Free ✓' : 'Free'}</button>` : ''}
+      <div class="pr2">${v.free || !e.k ? 'Tặng' : vnd(e.k * 1000 * v.q)}</div>
+      <div class="qty"><button data-xq="-1" aria-label="Bớt">−</button><span>${v.q}</span><button data-xq="1" aria-label="Thêm">+</button></div>
+      ${e.card ? `<textarea data-xtext rows="2" placeholder="${e.k ? 'Nội dung khắc trên thiệp' : 'Lời chúc viết trên thiệp'}" aria-label="Nội dung ${esc(e.n)}">${esc(v.text || '')}</textarea>` : ''}</div>`).join('');
 }
-const usesService = () => S.items.some(i => i.eng !== 'none') || Object.values(S.ex).some(v => v.q > 0);
 function renderFree() {
   const n = S.items.reduce((a, i) => a + i.q, 0);
   if (n < 2) { S.freeBag = ''; $('freebag').innerHTML = ''; }
   else $('freebag').innerHTML = `<div class="free"><label for="fb" style="margin-top:0">Mua từ 2 sản phẩm, Bondé tặng 1 túi đựng:</label>
     <select id="fb"><option value="">Không lấy túi</option>${EXTRAS.filter(e => e.bag).map(e => `<option ${S.freeBag === e.n ? 'selected' : ''}>${esc(e.n)}</option>`).join('')}</select></div>`;
-  if (!usesService()) { $('cardbox').innerHTML = ''; return; }
-  if (!$('card')) $('cardbox').innerHTML = `<label for="card">Thiệp viết tay (miễn phí khi dùng dịch vụ đi kèm)</label><textarea id="card" rows="2" placeholder="Lời chúc, để trống nếu không cần thiệp"></textarea>`;
-  $('card').value = S.card || '';
 }
 
 // ── tính tiền ──
@@ -687,17 +716,19 @@ function discOf(it) {
 function lines() {
   const out = [];
   S.items.forEach(it => {
-    const f = FROM[it.from];
-    out.push({t: `${it.n}${it.q > 1 ? ' x' + it.q : ''}`, p: it.k * 1000 * it.q, note: it.from !== 'san' ? `${f[0]} · ${f[1]}` : '', miss: !it.k});
+    out.push({t: `${it.n}${it.q > 1 ? ' x' + it.q : ''}`, p: it.k * 1000 * it.q, note: fromText(it), miss: !it.k});
     const dc = discOf(it);
     if (dc.d) out.push({t: `Giảm giá${dc.pct ? ' ' + dc.pct + '%' : ''}`, p: -dc.d, disc: true});
-    if (it.eng !== 'none') out.push({t: ENG[it.eng][0] + (it.q > 1 ? ' x' + it.q : ''), p: ENG[it.eng][1] * 1000 * it.q, sub: `Nội dung khắc: ${it.text || '(chưa nhập)'}`});
+    if (it.eng !== 'none') out.push({t: ENG[it.eng][0] + (it.q > 1 ? ' x' + it.q : ''), p: it.engFree ? 0 : ENG[it.eng][1] * 1000 * it.q, free: !!it.engFree, sub: `Nội dung khắc: ${it.text || '(chưa nhập)'}`});
   });
-  EXTRAS.forEach(e => { const v = S.ex[e.n]; if (v && v.q) out.push({t: `${e.n}${v.q > 1 ? ' x' + v.q : ''}`, p: e.k * 1000 * v.q}); });
+  EXTRAS.forEach(e => { const v = S.ex[e.n]; if (v && v.q) out.push({t: `${e.n}${v.q > 1 ? ' x' + v.q : ''}`, p: v.free ? 0 : e.k * 1000 * v.q, free: !!v.free || !e.k, sub: e.card ? `Nội dung thiệp: ${(v.text || '').trim() || '(chưa nhập)'}` : ''}); });
   if (S.freeBag) out.push({t: S.freeBag, p: 0, free: true});
   return out;
 }
-const shipFee = () => S.ship === 'ht' ? num(S.ht) * 1000 : SHIP[S.ship][1];
+const shipLater = () => S.ship === 'ht' && !!S.htLater;
+const shipFee = () => S.ship === 'ht' ? (S.htLater ? 0 : num(S.ht) * 1000) : SHIP[S.ship][1];
+const LATER = 'Báo sau khi ship';
+const freeVal = () => num(S.fs) ? ` (trị giá ${vnd(num(S.fs) * 1000)})` : '';
 const shipName = () => SHIP[S.ship][0];
 const memo = () => (S.c.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9 ]/g, '').replace(/\s+/g, ' ').trim() + ' chuyen khoan').trim();
 
@@ -722,6 +753,7 @@ function totals() {
   const due = Math.max(0, total - paid);
   let req = 0, pct = 0;
   if (S.pay === 'chua' && S.cocPct === 'tuy') req = c > 0 ? Math.min(total, c) : 0;
+  else if (S.pay === 'chua' && FIXED.includes(S.cocPct)) req = Math.min(total, +S.cocPct.slice(1) * 1000);
   else if (S.pay === 'chua' && +S.cocPct < 100) { pct = +S.cocPct; req = Math.min(total, Math.ceil(total * pct / 100 / 1000) * 1000); } // làm tròn lên nghìn đồng
   if (req >= total) { req = 0; pct = 0; } // cọc bằng tổng đơn = chuyển full
   const disc = L.reduce((a, l) => a + (l.disc ? -l.p : 0), 0);
@@ -729,11 +761,13 @@ function totals() {
 }
 const cocLbl = T => 'Cọc trước' + (T.pct ? ` ${T.pct}%` : '');
 function sumRows(T) {
-  const r = [{t: 'Tổng tiền sản phẩm', v: vnd(T.sub)}, ...(T.disc ? [{t: 'Đã bao gồm giảm giá', v: '−' + vnd(T.disc), m: 1}] : []), {t: `Phí ship ${shipName()}`, v: S.ship === 'ht' && !num(S.ht) ? null : vnd(T.ship), miss: 'chưa nhập'}];
+  const r = [{t: 'Tổng tiền sản phẩm', v: vnd(T.sub)}, ...(T.disc ? [{t: 'Đã bao gồm giảm giá', v: '−' + vnd(T.disc), m: 1}] : []), S.ship === 'free' ? {t: `Phí ship${freeVal()}`, v: 'Freeship'}
+    : {t: `Phí ship ${shipName()}`, v: shipLater() ? LATER : S.ship === 'ht' && !num(S.ht) ? null : vnd(T.ship), miss: 'chưa nhập'}];
   if (S.pay === 'full') r.push({dash: 1}, {t: 'Tổng đơn', v: vnd(T.total)}, {big: 'Đã thanh toán', v: vnd(T.total)});
   else if (S.pay === 'coc' && T.paid) r.push({t: 'Tổng đơn', v: vnd(T.total), b: 1}, {t: 'Đã cọc', v: '−' + vnd(T.paid)}, {dash: 1}, {big: 'Còn lại', v: vnd(T.due)});
   else if (T.req) r.push({dash: 1}, {t: 'Tổng đơn', v: vnd(T.total), b: 1}, {big: cocLbl(T), v: vnd(T.req)}, {t: 'Còn lại', v: vnd(T.total - T.req)});
   else r.push({dash: 1}, {big: 'Tổng đơn', v: vnd(T.total)});
+  if (shipLater()) r.push({t: 'Chưa gồm phí ship hoả tốc', v: '', m: 1});
   return r;
 }
 let lastQR = null;
@@ -764,11 +798,11 @@ function body(T) {
 📍 ${S.c.addr.trim()}
 ⸻
 Sản phẩm đặt:
-${items}${S.card.trim() ? `\n💌 Thiệp viết tay: ${S.card.trim()}` : ''}
+${items}
 
 💰 Tổng tiền sản phẩm: ${vnd(T.sub)}${T.disc ? ` (đã giảm ${vnd(T.disc)})` : ''}
-🚚 Phí ship: ${vnd(T.ship)}${S.ship === 'ht' ? ' (hoả tốc)' : ''}
-💸 Tổng đơn hàng: ${vnd(T.total)}${payLine}`;
+🚚 Phí ship: ${S.ship === 'free' ? 'Freeship' + freeVal() : shipLater() ? LATER + ' (hoả tốc)' : vnd(T.ship) + (S.ship === 'ht' ? ' (hoả tốc)' : '')}
+💸 Tổng đơn hàng: ${vnd(T.total)}${shipLater() ? ' (chưa gồm phí ship)' : ''}${payLine}`;
 }
 // Lưu ý khắc tên chỉ thêm khi đơn có khắc; lời dặn quay video và cảm ơn luôn có
 function msgKhach(T) {
@@ -783,10 +817,11 @@ ${body(T)}${khac ? `
 
 Cảm ơn bạn đã tin tưởng và lựa chọn BONDÉ 💄✨💖`;
 }
-// Dòng đầu tin nổ đơn: nguồn đơn + sản phẩm order
+// Tin nổ đơn: ghi chú (nếu có) lên đầu, rồi tới nguồn đơn + sản phẩm order
 function msgNo(T) {
-  const ord = S.items.filter(i => i.from !== 'san').map(i => `${i.n} (${FROM[i.from][0]} · ${FROM[i.from][1]})`);
-  return `${S.src || '(chưa chọn nguồn)'}${ord.length ? ` | ORDER: ${ord.join('; ')}` : ''}\n${body(T)}`;
+  const ord = S.items.filter(i => i.from !== 'san').map(i => `${i.n} (${fromText(i)})`);
+  const note = S.note.trim();
+  return `${note ? `📌 GHI CHÚ: ${note}\n\n` : ''}${S.src || '(chưa chọn nguồn)'}${ord.length ? ` | ORDER: ${ord.join('; ')}` : ''}\n${body(T)}`;
 }
 
 function syncForm() {
@@ -795,17 +830,21 @@ function syncForm() {
   ['c-name', 'c-phone', 'c-addr'].forEach(id => $(id).classList.remove('bad'));
   $('c-name').value = S.c.name; $('c-phone').value = S.c.phone; $('c-addr').value = S.c.addr;
   document.querySelector(`input[name=ship][value=${S.ship}]`).checked = true;
-  $('ht').value = S.ht; $('ht-wrap').style.display = S.ship === 'ht' ? '' : 'none';
+  $('ht').value = S.ht; $('ht-wrap').style.display = S.ship === 'ht' && !S.htLater ? '' : 'none';
+  $('ht-later').style.display = S.ship === 'ht' ? '' : 'none'; $('ht-later').setAttribute('aria-pressed', !!S.htLater);
+  $('fs').value = S.fs; $('fs-wrap').style.display = S.ship === 'free' ? '' : 'none';
+  $('ship-hint').textContent = S.ship === 'free' ? 'Khách không trả ship. Nhập trị giá phí ship shop tặng để hiện trên hoá đơn, không cộng vào tổng.' : shipLater() ? 'Tổng đơn và QR chưa gồm phí ship.' : '';
+  $('note').value = S.note;
   $('pay').value = S.pay; $('coc').value = S.coc;
   const showCoc = S.pay === 'coc' || (S.pay === 'chua' && S.cocPct === 'tuy');
   $('coc-wrap').style.display = showCoc ? '' : 'none';
   $('coc-wrap').parentElement.classList.toggle('one', !showCoc);
   $('coc').placeholder = S.pay === 'coc' ? 'Đã cọc' : 'Cọc trước';
   $('cocp').style.display = S.pay === 'chua' ? '' : 'none';
-  $('cocp').innerHTML = PCTS.map(p => `<button class="tg" data-pct="${p}" aria-pressed="${S.cocPct === p}">${p === '100' ? 'Full 100%' : 'Cọc ' + p + '%'}</button>`).join('')
+  $('cocp').innerHTML = FIXED.map(p => `<button class="tg" data-pct="${p}" aria-pressed="${S.cocPct === p}">Cọc ${p.slice(1)}k</button>`).join('') + PCTS.map(p => `<button class="tg" data-pct="${p}" aria-pressed="${S.cocPct === p}">${p === '100' ? 'Full 100%' : 'Cọc ' + p + '%'}</button>`).join('')
     + `<button class="tg" data-pct="tuy" aria-pressed="${S.cocPct === 'tuy'}">Tuỳ chỉnh</button>`;
   $('coc-hint').textContent = S.pay === 'coc' ? 'Nhập số tiền khách đã cọc, QR sẽ là số còn lại.'
-    : S.pay === 'chua' ? (S.cocPct === 'tuy' ? 'Nhập số tiền khách cần cọc trước (nghìn đồng). Để trống nếu khách chuyển full.' : S.cocPct === '100' ? 'Khách chuyển full, QR là tổng đơn.' : `Khách cọc ${S.cocPct}% tổng đơn (làm tròn lên nghìn đồng), QR là số tiền cọc.`)
+    : S.pay === 'chua' ? (S.cocPct === 'tuy' ? 'Nhập số tiền khách cần cọc trước (nghìn đồng). Để trống nếu khách chuyển full.' : FIXED.includes(S.cocPct) ? `Khách cọc ${S.cocPct.slice(1)}k, QR là số tiền cọc. Đơn từ ${S.cocPct.slice(1)}k trở xuống thì chuyển full.` : S.cocPct === '100' ? 'Khách chuyển full, QR là tổng đơn.' : `Khách cọc ${S.cocPct}% tổng đơn (làm tròn lên nghìn đồng), QR là số tiền cọc.`)
     : 'Khách đã chuyển đủ, hoá đơn không hiện QR.';
 }
 function renderAll() { renderItems(); renderExtras(); renderFree(); renderReceipt(); save(); }
@@ -934,7 +973,10 @@ document.addEventListener('click', e => {
   else if (it && b.hasAttribute('data-del')) { S.items.splice(+host.dataset.i, 1); renderAll(); }
   else if (it && b.hasAttribute('data-disc')) { it.dcOn = !it.dcOn; if (!it.dct) it.dct = '%'; renderAll(); if (it.dcOn) document.querySelector(`[data-u="${it.u}"] [data-dc]`)?.focus(); }
   else if (it && b.hasAttribute('data-eng')) { it.eng = it.eng === 'none' ? 'name' : 'none'; renderAll(); if (it.eng !== 'none') document.querySelector(`[data-u="${it.u}"] [data-text]`)?.focus(); }
-  else if (b.dataset.xq) { const e2 = EXTRAS[+b.closest('.ex').dataset.x]; const v = S.ex[e2.n] || (S.ex[e2.n] = {q: 0}); v.q = Math.max(0, v.q + +b.dataset.xq); renderExtras(); renderFree(); renderReceipt(); save(); }
+  else if (it && b.hasAttribute('data-efree')) { it.engFree = !it.engFree; renderAll(); }
+  else if (b.id === 'ht-later') { S.htLater = !S.htLater; syncForm(); renderReceipt(); save(); if (!S.htLater) $('ht').focus(); }
+  else if (b.hasAttribute('data-xfree')) { const v = S.ex[EXTRAS[+b.closest('.ex').dataset.x].n]; v.free = !v.free; renderAll(); }
+  else if (b.dataset.xq) { const e2 = EXTRAS[+b.closest('.ex').dataset.x]; const v = S.ex[e2.n] || (S.ex[e2.n] = {q: 0}); v.q = Math.max(0, v.q + +b.dataset.xq); if (!v.q) delete S.ex[e2.n]; renderExtras(); renderFree(); renderReceipt(); save(); }
   else if (b.id === 'del') ask(`Xoá đơn của ${S.c.name.trim() || 'khách chưa tên'}?`, 'Đơn sẽ mất khỏi danh sách trong ca, không lấy lại được.', 'Xoá đơn', delOrder);
   else if (b.id === 'ask-ok') { $('ask').close(); const f = askFn; askFn = null; if (f) f(); }
   else if (b.id === 'ask-no') { $('ask').close(); askFn = null; }
@@ -959,7 +1001,10 @@ document.addEventListener('input', e => {
   if (it && el.hasAttribute('data-k')) { it.k = num(el.value); el.classList.toggle('bad', !it.k); if (!PRICE[it.n] && it.cat !== 'Ngoài danh sách') { memP[it.n] = it.k; ls('bonde-gia', memP); } }
   else if (it && el.hasAttribute('data-text')) it.text = el.value;
   else if (it && el.hasAttribute('data-dc')) it.dc = el.value;
-  else if (el.id === 'card') S.card = el.value;
+  else if (it && el.hasAttribute('data-fromt')) it.fromT = el.value;
+  else if (el.hasAttribute('data-xtext')) S.ex[EXTRAS[+el.closest('.ex').dataset.x].n].text = el.value;
+  else if (el.id === 'note') S.note = el.value;
+  else if (el.id === 'fs') S.fs = el.value;
   else if (el.id === 'c-name') S.c.name = el.value;
   else if (el.id === 'c-phone') S.c.phone = el.value;
   else if (el.id === 'c-addr') S.c.addr = el.value;
@@ -973,13 +1018,14 @@ $('c-name').addEventListener('blur', () => { S.c.name = fmtName(S.c.name); $('c-
 $('c-addr').addEventListener('blur', () => { S.c.addr = fmtAddr(S.c.addr); $('c-addr').value = S.c.addr; renderReceipt(); save(); });
 document.addEventListener('change', e => {
   const el = e.target, host = el.closest('.item'), it = host ? S.items[+host.dataset.i] : null;
-  if (it && el.hasAttribute('data-from')) it.from = el.value;
+  if (it && el.hasAttribute('data-from')) { it.from = el.value; renderItems(); if (it.from === 'tuy') document.querySelector(`[data-u="${it.u}"] [data-fromt]`)?.focus(); }
+  else if (el.id === 'o-from') { $('o-fromt-wrap').style.display = el.value === 'tuy' ? '' : 'none'; return; }
   else if (it && el.hasAttribute('data-engt')) it.eng = el.value;
   else if (it && el.hasAttribute('data-dct')) { it.dct = el.value; it.dc = ''; renderItems(); document.querySelector(`[data-u="${it.u}"] [data-dc]`)?.focus(); }
   else if (el.id === 'fb') S.freeBag = el.value;
   else if (el.id === 'ex-add') { if (el.value === '') return; const x = EXTRAS[+el.value]; const v = S.ex[x.n] || (S.ex[x.n] = {q: 0}); v.q++; el.value = ''; renderExtras(); renderFree(); }
   else if (el.name === 'src') { S.src = el.value; $('srcs').classList.remove('bad'); }
-  else if (el.name === 'ship') { S.ship = el.value; syncForm(); if (S.ship === 'ht') $('ht').focus(); }
+  else if (el.name === 'ship') { S.ship = el.value; syncForm(); if (S.ship === 'ht' && !S.htLater) $('ht').focus(); if (S.ship === 'free') $('fs').focus(); }
   else if (el.id === 'pay') {
     // khách vừa cọc theo % đã chọn: điền sẵn số đã cọc
     if (el.value === 'coc' && S.pay === 'chua' && S.cocPct !== 'tuy') { const r = totals().req; S.coc = r ? String(r / 1000) : ''; }
