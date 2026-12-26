@@ -82,8 +82,10 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 .io select{width:auto;min-height:32px;padding:3px 8px;font-size:12.5px}
 .tg{border:1px solid var(--line);background:var(--card);border-radius:20px;min-height:32px;padding:3px 11px;cursor:pointer;font-size:12.5px;font-weight:600}
 .tg[aria-pressed=true]{background:var(--blue);color:var(--card);border-color:var(--blue)}
-.eng{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;margin-top:6px}
+.eng{display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr);gap:6px;margin-top:6px}
 .eng select{width:auto;font-size:12.5px}
+.eng .kieu{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.eng .ln{grid-column:1/-1;margin:2px 0 0}
 .empty{color:var(--mute);text-align:center;padding:10px 0;font-size:13px}
 .ex{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
 .ex .t{flex:1 1 140px}
@@ -120,6 +122,7 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 .rl{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:3px 0}
 .rl span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
 .rl.sub{color:var(--mute);font-size:11.5px;padding:0 0 3px 10px}
+.rl.sub span:last-child{white-space:pre-line;overflow-wrap:anywhere}
 .rl.free span:last-child{color:var(--red);font-weight:700}
 .rl.disc{font-size:12.5px;padding:0 0 3px 10px}
 .rl.disc span:last-child{color:var(--red);font-weight:600}
@@ -454,6 +457,20 @@ const EXTRAS = [
   {n:'Thiệp viết tay', k:0, card:true, g:'Thiệp'}, // k:0 = luôn miễn phí
 ];
 const ENG = {name: ['Khắc tên', 50], full: ['Khắc full cây', 80]};
+// khắc full cây = tên (it.text) + icon xung quanh (it.icon), it.kieu chọn chỗ khắc icon
+const KIEU = {than: 'Chỉ khắc icon quanh thân', ca: 'Khắc icon quanh nắp và thân'};
+const kieuOf = it => KIEU[it.kieu] ? it.kieu : 'than';
+// bản thử trước lưu nắp/thân ở tn, tt: chuyển sang tên/icon
+function engNorm(it) {
+  if (it.eng === 'than') { it.eng = 'full'; it.kieu = 'than'; } else if (it.eng === 'full' && it.tn !== undefined && !it.kieu) it.kieu = 'ca';
+  if (it.tn && !it.text) it.text = it.tn;
+  if (it.tt && !it.icon) it.icon = it.tt;
+  delete it.tn; delete it.tt;
+}
+function engSub(it) {
+  const v = x => (x || '').trim() || '(chưa nhập)';
+  return it.eng === 'full' ? `Khắc tên: ${v(it.text)}\n${KIEU[kieuOf(it)]}: ${v(it.icon)}` : `Nội dung khắc: ${v(it.text)}`;
+}
 
 const $ = id => document.getElementById(id);
 const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
@@ -531,6 +548,7 @@ function loadOrder() {
   if (!SHIP[S.ship]) S.ship = 'jt22';
   if (!['chua', 'coc', 'full'].includes(S.pay)) S.pay = 'chua';
   cur().S = S;
+  S.items.forEach(engNorm);
   uid = Math.max(uid, ...S.items.map(i => i.u + 1));
 }
 loadOrder();
@@ -715,7 +733,10 @@ function renderItems() {
       </div>` : ''}
       ${it.eng === 'none' ? '' : `<div class="eng">
         <select data-engt aria-label="Loại khắc">${Object.entries(ENG).map(([k, [t, p]]) => `<option value="${k}" ${it.eng === k ? 'selected' : ''}>${t} · ${p}k</option>`).join('')}</select>
-        <input type="text" data-text value="${esc(it.text)}" placeholder="VD: 1A_Bondé" aria-label="Nội dung khắc">
+        ${it.eng === 'full' ? `<div class="kieu" role="group" aria-label="Kiểu khắc full cây">${Object.entries(KIEU).map(([k, t]) => `<button class="tg" data-kieu="${k}" aria-pressed="${kieuOf(it) === k}">${t}</button>`).join('')}</div>
+        <label class="ln">Khắc tên:<input type="text" data-text value="${esc(it.text)}" placeholder="VD: 1A_Bondé"></label>
+        <label class="ln">${KIEU[kieuOf(it)]}:<input type="text" data-icon value="${esc(it.icon || '')}" placeholder="VD: hoa anh đào"></label>`
+          : `<input type="text" data-text value="${esc(it.text)}" placeholder="VD: 1A_Bondé" aria-label="Nội dung khắc">`}
       </div>`}
     </div>`).join('') : '<p class="empty">Chưa có sản phẩm. Dán tin nhắn ở trên hoặc gõ vào ô tìm kiếm.</p>';
 }
@@ -749,7 +770,7 @@ function lines() {
     out.push({t: `${it.n}${it.q > 1 ? ' x' + it.q : ''}`, p: it.k * 1000 * it.q, note: fromText(it), miss: !it.k});
     const dc = discOf(it);
     if (dc.d) out.push({t: `Giảm giá${dc.pct ? ' ' + dc.pct + '%' : ''}`, p: -dc.d, disc: true});
-    if (it.eng !== 'none') out.push({t: ENG[it.eng][0] + (it.q > 1 ? ' x' + it.q : ''), p: it.engFree ? 0 : ENG[it.eng][1] * 1000 * it.q, free: !!it.engFree, sub: `Nội dung khắc: ${it.text || '(chưa nhập)'}`});
+    if (it.eng !== 'none') out.push({t: ENG[it.eng][0] + (it.q > 1 ? ' x' + it.q : ''), p: it.engFree ? 0 : ENG[it.eng][1] * 1000 * it.q, free: !!it.engFree, sub: engSub(it)});
   });
   EXTRAS.forEach(e => { const v = S.ex[e.n]; if (v && v.q) out.push({t: `${e.n}${v.q > 1 ? ' x' + v.q : ''}`, p: v.free ? 0 : e.k * 1000 * v.q, free: !!v.free || !e.k, sub: e.card ? `Nội dung thiệp: ${(v.text || '').trim() || '(chưa nhập)'}` : ''}); });
   if (S.freeBag) out.push({t: S.freeBag, p: 0, free: true});
@@ -1006,7 +1027,7 @@ async function drawReceipt() {
       if (l.disc) row(l.t, '−' + vnd(-l.p), {s: 12, ind: 10, col: C.mute, rcol: C.red});
       else row(l.t, l.free ? 'Tặng' : l.miss ? 'chưa có giá' : vnd(l.p), {rcol: l.free || l.miss ? C.red : C.ink});
       if (l.note) row(l.note, '', {s: 11.5, col: C.mute, ind: 10});
-      if (l.sub) row(l.sub, '', {s: 11.5, col: C.mute, ind: 10});
+      if (l.sub) l.sub.split('\n').forEach(t => row(t, '', {s: 11.5, col: C.mute, ind: 10}));
     });
     dash();
     sumRows(T).forEach(x => {
@@ -1083,6 +1104,7 @@ document.addEventListener('click', e => {
   else if (it && b.hasAttribute('data-del')) { S.items.splice(+host.dataset.i, 1); renderAll(); }
   else if (it && b.hasAttribute('data-disc')) { it.dcOn = !it.dcOn; if (!it.dct) it.dct = '%'; renderAll(); if (it.dcOn) document.querySelector(`[data-u="${it.u}"] [data-dc]`)?.focus(); }
   else if (it && b.hasAttribute('data-eng')) { it.eng = it.eng === 'none' ? 'name' : 'none'; renderAll(); if (it.eng !== 'none') document.querySelector(`[data-u="${it.u}"] [data-text]`)?.focus(); }
+  else if (it && b.dataset.kieu) { it.kieu = b.dataset.kieu; renderAll(); }
   else if (it && b.hasAttribute('data-efree')) { it.engFree = !it.engFree; renderAll(); }
   else if (b.id === 'km-go') measure();
   else if (b.id === 'ht-later') { S.htLater = !S.htLater; syncForm(); renderReceipt(); save(); if (!S.htLater) { $('ht').focus(); autoKm(); } }
@@ -1111,6 +1133,7 @@ document.addEventListener('input', e => {
   const el = e.target, host = el.closest('.item'), it = host ? S.items[+host.dataset.i] : null;
   if (it && el.hasAttribute('data-k')) { it.k = num(el.value); el.classList.toggle('bad', !it.k); if (!PRICE[it.n] && it.cat !== 'Ngoài danh sách') { memP[it.n] = it.k; ls('bonde-gia', memP); } }
   else if (it && el.hasAttribute('data-text')) it.text = el.value;
+  else if (it && el.hasAttribute('data-icon')) it.icon = el.value;
   else if (it && el.hasAttribute('data-dc')) it.dc = el.value;
   else if (it && el.hasAttribute('data-fromt')) it.fromT = el.value;
   else if (el.hasAttribute('data-xtext')) S.ex[EXTRAS[+el.closest('.ex').dataset.x].n].text = el.value;
@@ -1137,7 +1160,7 @@ document.addEventListener('change', e => {
   const el = e.target, host = el.closest('.item'), it = host ? S.items[+host.dataset.i] : null;
   if (it && el.hasAttribute('data-from')) { it.from = el.value; renderItems(); if (it.from === 'tuy') document.querySelector(`[data-u="${it.u}"] [data-fromt]`)?.focus(); }
   else if (el.id === 'o-from') { $('o-fromt-wrap').style.display = el.value === 'tuy' ? '' : 'none'; return; }
-  else if (it && el.hasAttribute('data-engt')) it.eng = el.value;
+  else if (it && el.hasAttribute('data-engt')) { it.eng = el.value; renderItems(); document.querySelector(`[data-u="${it.u}"] [${it.eng === 'full' && it.text ? 'data-icon' : 'data-text'}]`)?.focus(); }
   else if (it && el.hasAttribute('data-dct')) { it.dct = el.value; it.dc = ''; renderItems(); document.querySelector(`[data-u="${it.u}"] [data-dc]`)?.focus(); }
   else if (el.id === 'fb') S.freeBag = el.value;
   else if (el.id === 'ex-add') { if (el.value === '') return; const x = EXTRAS[+el.value]; const v = S.ex[x.n] || (S.ex[x.n] = {q: 0}); v.q++; el.value = ''; renderExtras(); renderFree(); }
