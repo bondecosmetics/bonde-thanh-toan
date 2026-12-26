@@ -98,6 +98,17 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 .seg label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin:0;font-weight:500;cursor:pointer;min-height:36px;font-size:13px}
 .seg input[type=radio]{width:16px;height:16px;margin:0}
 #ht-wrap,#fs-wrap{width:110px}
+.est{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
+.est label{margin:0}
+.est .ck{display:flex;align-items:center;gap:7px;min-height:36px;padding:4px 11px;border:1px solid var(--line);border-radius:10px;font-weight:500;font-size:13px;cursor:pointer}
+.est .ck input{width:17px;height:17px;margin:0;flex:none}
+.est .kin{width:110px}
+.est .kin input{padding-right:36px}
+.est .kin:after{content:"km"}
+.est .hint{flex-basis:100%;margin:0}
+#km-set{flex-basis:100%;display:flex;gap:6px}
+#km-set input{flex:1;min-width:0}
+#km-set[hidden]{display:none}
 .seg.bad label{border-color:var(--red)}
 /* hoá đơn */
 .rc{position:sticky;top:56px}
@@ -198,6 +209,15 @@ Thảo Lê 0987686868
         <label><input type="radio" name="ship" value="ht"> Hoả tốc</label>
         <div class="kin" id="ht-wrap"><input type="text" id="ht" inputmode="numeric" placeholder="Phí ship" aria-label="Phí ship hoả tốc (nghìn đồng)"></div>
         <button class="tg" id="ht-later" aria-pressed="false">Check phí ship khi ship sau</button>
+      </div>
+      <div class="est" id="be-wrap">
+        <label for="be-km">Ước tính phí ship</label>
+        <div class="kin"><input type="text" id="be-km" inputmode="decimal" placeholder="Số km" aria-describedby="be-hint"></div>
+        <button class="tg" id="km-go">Đo km tới khách</button>
+        <label class="ck"><input type="checkbox" id="be-rush"> Trời mưa / giờ cao điểm</label>
+        <label class="ck"><input type="checkbox" id="be-night"> Đêm 22h–6h</label>
+        <div id="km-set" hidden><input type="text" id="km-link" placeholder="Dán link kết nối đo km" aria-label="Link kết nối đo km" autocomplete="off"><button class="tg" id="km-save">Lưu</button></div>
+        <p class="hint" id="be-hint" aria-live="polite"></p>
       </div>
       <p class="hint" id="ship-hint" style="margin-top:4px"></p>
     </section>
@@ -470,7 +490,7 @@ function fmtAddr(s) {
 }
 
 // ── nhiều đơn song song trong ca: mỗi đơn lưu riêng trên máy ──
-const fresh = () => ({items: [], ex: {}, freeBag: '', c: {name: '', phone: '', addr: ''}, note: '', ship: 'jt22', ht: '', htLater: false, fs: '', src: '', pay: 'chua', coc: '', cocPct: '100'});
+const fresh = () => ({items: [], ex: {}, freeBag: '', c: {name: '', phone: '', addr: ''}, note: '', ship: 'jt22', ht: '', km: '', kmFor: '', kmTo: '', kmGan: false, night: false, rush: false, htLater: false, fs: '', src: '', pay: 'chua', coc: '', cocPct: '100'});
 // mức cọc trước khi chưa thanh toán: % tổng đơn, hoặc 'tuy' = nhập số tiền
 const PCTS = ['30', '50', '80', '100'];
 // cọc số tiền cố định: k50 = 50 nghìn đồng
@@ -488,6 +508,7 @@ if (!D.list.some(o => o.id === D.cur)) D.cur = D.list[0].id;
 const cur = () => D.list.find(o => o.id === D.cur);
 let S, uid = 1, showDone = false;
 function loadOrder() {
+  if (S) kmStop();
   const raw = cur().S || {};
   S = Object.assign(fresh(), raw);
   // đơn cũ đã nhập số cọc tay thì giữ ở chế độ tuỳ chỉnh
@@ -665,7 +686,7 @@ function smartParse() {
   const parts = [got.name && 'tên', got.phone && 'SĐT', got.addr.length && 'địa chỉ', got.items && `${got.items} sản phẩm`, got.extras && `${got.extras} hộp/túi`].filter(Boolean);
   $('pinfo').className = got.custom ? 'err' : '';
   $('pinfo').textContent = (parts.length ? 'Đã điền: ' + parts.join(', ') + '.' : 'Không nhận ra thông tin nào.') + (got.custom ? ` ${got.custom} dòng chưa khớp danh sách, đã thêm thành sản phẩm ngoài danh sách, kiểm tra giúp nha.` : '');
-  syncForm(); renderAll();
+  syncForm(); renderAll(); autoKm();
 }
 $('parse').addEventListener('click', smartParse);
 $('paste').addEventListener('paste', () => setTimeout(smartParse, 0));
@@ -731,6 +752,60 @@ function lines() {
   if (S.freeBag) out.push({t: S.freeBag, p: 0, free: true});
   return out;
 }
+// giá theo km, chỉnh theo app ngày 26/12/2026: 227 Nguyễn Văn Cừ 8,5 km = 61k, 702 Nguyễn Văn Linh 12,6 km = 78k, 32 Thân Nhân Trung 13 km = 71k
+// moc = [km, nghìn đồng], giữa hai mốc tính theo đường thẳng; quá mốc cuối cộng them/km. Mốc 2 km lấy từ giá Be công bố.
+const BE = {moc: [[2, 15.4], [8.5, 61], [13, 74]], them: 5, rush: 20, night: 10}; // rush = % khi mưa/cao điểm, night = nghìn đồng
+const beBase = km => {
+  const m = BE.moc, z = m[m.length - 1];
+  if (km <= m[0][0]) return m[0][1];
+  if (km >= z[0]) return z[1] + (km - z[0]) * BE.them;
+  const i = m.findIndex(x => x[0] >= km), a = m[i - 1], b = m[i];
+  return a[1] + (km - a[0]) * (b[1] - a[1]) / (b[0] - a[0]);
+};
+// trả về nghìn đồng, làm tròn lên; 0 = chưa nhập km
+const beFee = () => { const km = num(S.km); return km ? Math.ceil(Math.round((beBase(km) * (S.rush ? 1 + BE.rush / 100 : 1) + (S.night ? BE.night : 0)) * 100) / 100) : 0; };
+// đo km: link kết nối dạng https://script.google.com/macros/s/…/exec#mã, chỉ lưu trên máy này
+const KM_RE = /^(https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec)#(\S+)$/;
+// chạy trong Apps Script thì gọi thẳng máy chủ, khỏi cần link kết nối
+const GAS = typeof google !== 'undefined' && google.script && google.script.run;
+const gasKm = den => new Promise((ok, no) => { setTimeout(no, 25000); google.script.run.withSuccessHandler(ok).withFailureHandler(no).doKm(den); });
+const kmConn = () => GAS ? [1] : String(ls('bonde-km') || '').match(KM_RE);
+let kmBusy = 0, kmMsg = '', kmSeq = 0;
+const kmStop = () => { kmSeq++; kmBusy = 0; kmMsg = ''; };
+async function measure() {
+  const s = S, addr = s.c.addr.trim(), m = kmConn();
+  kmMsg = '';
+  if (!m) { $('km-set').hidden = false; kmMsg = 'Dán link kết nối một lần cho máy này để đo km tự động.'; renderBe(); return; }
+  if (!addr) { kmMsg = 'Nhập địa chỉ khách trước khi đo.'; renderBe(); return; }
+  const id = ++kmSeq; kmBusy = 1;
+  s.km = s.kmTo = ''; s.kmFor = addr; $('be-km').value = ''; fillBe(); renderReceipt(); save();
+  let d;
+  try { d = GAS ? await gasKm(addr) : await (await fetch(m[1], {method: 'POST', body: JSON.stringify({ma: m[2], den: addr}), signal: AbortSignal.timeout(20000)})).json(); } catch (e) { d = {loi: 'mang'}; }
+  if (id !== kmSeq || S !== s) return; // đã sửa km tay, đổi địa chỉ hoặc chuyển đơn khác
+  kmBusy = 0;
+  if (d && d.km > 50) kmMsg = `Google hiểu địa chỉ là: ${d.den}, cách ${String(d.km).replace('.', ',')} km nên trang không tự điền phí. Kiểm tra lại địa chỉ hoặc tự nhập số km.`;
+  else if (d && d.km > 0) { s.kmGan = !!d.gan; s.km = String(d.km).replace('.', ','); s.kmTo = String(d.den || ''); $('be-km').value = s.km; $('km-set').hidden = true; }
+  else {
+    kmMsg = d && d.loi === 'lech' ? `Google hiểu nhầm sang: ${d.den}. Kiểm tra lại địa chỉ hoặc tự nhập số km.` : {ma: 'Link kết nối sai mã, dán lại link.', diachi: 'Google không tìm thấy địa chỉ này. Sửa địa chỉ hoặc tự nhập số km.'}[d && d.loi] || 'Không đo được, thử lại hoặc tự nhập số km.';
+    if (d && d.loi === 'ma') $('km-set').hidden = false;
+  }
+  fillBe(); renderReceipt(); save();
+}
+// tự đo khi chọn hoả tốc và có địa chỉ mới; không ghi đè số km hoặc phí ship nhập tay
+function autoKm() {
+  const a = S.c.addr.trim();
+  if (S.ship !== 'ht' || S.htLater || !a || !kmConn() || S.kmFor === a || (!S.kmFor && (S.km || S.ht))) return;
+  measure();
+}
+function renderBe() {
+  const f = beFee();
+  $('be-wrap').style.display = S.ship === 'ht' && !S.htLater ? '' : 'none';
+  $('be-night').checked = !!S.night; $('be-rush').checked = !!S.rush;
+  $('km-go').disabled = !!kmBusy; $('km-go').textContent = kmBusy ? 'Đang đo…' : 'Đo km tới khách';
+  const far = num(S.km) > 50 ? 'Quãng đường hơn 50 km, kiểm tra lại địa chỉ. ' : '';
+  $('be-hint').textContent = kmBusy ? 'Đang đo quãng đường…' : kmMsg ? kmMsg : f ? `${far}${S.kmTo ? `${S.kmGan ? '⚠️ Không khớp đúng số nhà hoặc tên đường, kiểm tra lại. ' : ''}Google hiểu địa chỉ là: ${S.kmTo}. ` : ''}Ước tính ${vnd(f * 1000)} cho ${String(num(S.km)).replace('.', ',')} km. ${[S.rush && `đã cộng ${BE.rush}% mưa/cao điểm`, S.night && `đã cộng ${BE.night}k giao đêm`].filter(Boolean).join(', ').replace(/^đ/, 'Đ').replace(/$/, S.rush || S.night ? '. ' : '')}Xem app trước khi chốt.` : 'Bấm đo hoặc tự nhập số km, phí ship tự điền ở ô trên.';
+}
+const fillBe = () => { S.ht = beFee() ? String(beFee()) : ''; $('ht').value = S.ht; renderBe(); };
 const shipLater = () => S.ship === 'ht' && !!S.htLater;
 const shipFee = () => S.ship === 'ht' ? (S.htLater ? 0 : num(S.ht) * 1000) : SHIP[S.ship][1];
 const LATER = 'Báo sau khi ship';
@@ -838,6 +913,7 @@ function syncForm() {
   document.querySelector(`input[name=ship][value=${S.ship}]`).checked = true;
   $('ht').value = S.ht; $('ht-wrap').style.display = S.ship === 'ht' && !S.htLater ? '' : 'none';
   $('ht-later').style.display = S.ship === 'ht' ? '' : 'none'; $('ht-later').setAttribute('aria-pressed', !!S.htLater);
+  $('be-km').value = S.km; renderBe();
   $('fs').value = S.fs; $('fs-wrap').style.display = S.ship === 'free' ? '' : 'none';
   $('ship-hint').textContent = S.ship === 'free' ? 'Khách không trả ship. Nhập trị giá phí ship shop tặng để hiện trên hoá đơn, không cộng vào tổng.' : shipLater() ? 'Tổng đơn và QR chưa gồm phí ship.' : '';
   $('note').value = S.note;
@@ -984,7 +1060,13 @@ document.addEventListener('click', e => {
   else if (it && b.hasAttribute('data-disc')) { it.dcOn = !it.dcOn; if (!it.dct) it.dct = '%'; renderAll(); if (it.dcOn) document.querySelector(`[data-u="${it.u}"] [data-dc]`)?.focus(); }
   else if (it && b.hasAttribute('data-eng')) { it.eng = it.eng === 'none' ? 'name' : 'none'; renderAll(); if (it.eng !== 'none') document.querySelector(`[data-u="${it.u}"] [data-text]`)?.focus(); }
   else if (it && b.hasAttribute('data-efree')) { it.engFree = !it.engFree; renderAll(); }
-  else if (b.id === 'ht-later') { S.htLater = !S.htLater; syncForm(); renderReceipt(); save(); if (!S.htLater) $('ht').focus(); }
+  else if (b.id === 'km-go') measure();
+  else if (b.id === 'km-save') {
+    const v = $('km-link').value.trim();
+    if (!KM_RE.test(v)) { kmMsg = 'Link chưa đúng dạng: https://script.google.com/macros/s/…/exec#mã'; renderBe(); return; }
+    ls('bonde-km', v); $('km-link').value = ''; $('km-set').hidden = true; measure();
+  }
+  else if (b.id === 'ht-later') { S.htLater = !S.htLater; syncForm(); renderReceipt(); save(); if (!S.htLater) { $('ht').focus(); autoKm(); } }
   else if (b.hasAttribute('data-xfree')) { const v = S.ex[EXTRAS[+b.closest('.ex').dataset.x].n]; v.free = !v.free; renderAll(); }
   else if (b.dataset.xq) { const e2 = EXTRAS[+b.closest('.ex').dataset.x]; const v = S.ex[e2.n] || (S.ex[e2.n] = {q: 0}); v.q = Math.max(0, v.q + +b.dataset.xq); if (!v.q) delete S.ex[e2.n]; renderExtras(); renderFree(); renderReceipt(); save(); }
   else if (b.id === 'del') ask(`Xoá đơn của ${S.c.name.trim() || 'khách chưa tên'}?`, 'Đơn sẽ mất khỏi danh sách trong ca, không lấy lại được.', 'Xoá đơn', delOrder);
@@ -1017,7 +1099,12 @@ document.addEventListener('input', e => {
   else if (el.id === 'fs') S.fs = el.value;
   else if (el.id === 'c-name') S.c.name = el.value;
   else if (el.id === 'c-phone') S.c.phone = el.value;
-  else if (el.id === 'c-addr') S.c.addr = el.value;
+  else if (el.id === 'c-addr') {
+    S.c.addr = el.value;
+    // địa chỉ khác lúc đo: bỏ số cũ để không báo nhầm phí
+    if (S.kmFor && S.kmFor !== el.value.trim()) { kmStop(); S.km = S.kmTo = ''; S.kmFor = '-'; $('be-km').value = ''; fillBe(); }
+  }
+  else if (el.id === 'be-km') { kmStop(); S.km = el.value; S.kmFor = S.kmTo = ''; fillBe(); }
   else if (el.id === 'ht') S.ht = el.value;
   else if (el.id === 'coc') S.coc = el.value;
   else return;
@@ -1025,7 +1112,7 @@ document.addEventListener('input', e => {
   renderReceipt(); save();
 });
 $('c-name').addEventListener('blur', () => { S.c.name = fmtName(S.c.name); $('c-name').value = S.c.name; renderReceipt(); save(); });
-$('c-addr').addEventListener('blur', () => { S.c.addr = fmtAddr(S.c.addr); $('c-addr').value = S.c.addr; renderReceipt(); save(); });
+$('c-addr').addEventListener('blur', () => { S.c.addr = fmtAddr(S.c.addr); $('c-addr').value = S.c.addr; renderReceipt(); save(); autoKm(); });
 document.addEventListener('change', e => {
   const el = e.target, host = el.closest('.item'), it = host ? S.items[+host.dataset.i] : null;
   if (it && el.hasAttribute('data-from')) { it.from = el.value; renderItems(); if (it.from === 'tuy') document.querySelector(`[data-u="${it.u}"] [data-fromt]`)?.focus(); }
@@ -1034,8 +1121,9 @@ document.addEventListener('change', e => {
   else if (it && el.hasAttribute('data-dct')) { it.dct = el.value; it.dc = ''; renderItems(); document.querySelector(`[data-u="${it.u}"] [data-dc]`)?.focus(); }
   else if (el.id === 'fb') S.freeBag = el.value;
   else if (el.id === 'ex-add') { if (el.value === '') return; const x = EXTRAS[+el.value]; const v = S.ex[x.n] || (S.ex[x.n] = {q: 0}); v.q++; el.value = ''; renderExtras(); renderFree(); }
+  else if (el.id === 'be-night' || el.id === 'be-rush') { S[el.id.slice(3)] = el.checked; if (beFee()) fillBe(); else renderBe(); }
   else if (el.name === 'src') { S.src = el.value; $('srcs').classList.remove('bad'); }
-  else if (el.name === 'ship') { S.ship = el.value; syncForm(); if (S.ship === 'ht' && !S.htLater) $('ht').focus(); if (S.ship === 'free') $('fs').focus(); }
+  else if (el.name === 'ship') { S.ship = el.value; syncForm(); if (S.ship === 'ht' && !S.htLater) $('ht').focus(); if (S.ship === 'free') $('fs').focus(); renderReceipt(); save(); autoKm(); return; }
   else if (el.id === 'pay') {
     // khách vừa cọc theo % đã chọn: điền sẵn số đã cọc
     if (el.value === 'coc' && S.pay === 'chua' && S.cocPct !== 'tuy') { const r = totals().req; S.coc = r ? String(r / 1000) : ''; }
