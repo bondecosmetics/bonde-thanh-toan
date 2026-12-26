@@ -106,9 +106,10 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 .est .kin input{padding-right:36px}
 .est .kin:after{content:"km"}
 .est .hint{flex-basis:100%;margin:0}
-#km-set{flex-basis:100%;display:flex;gap:6px}
-#km-set input{flex:1;min-width:0}
-#km-set[hidden]{display:none}
+.est .route{flex-basis:100%;font-size:13px;overflow-wrap:anywhere}
+.est .route b{color:var(--blue)}
+.est a{color:var(--blue);font-weight:700;font-size:13px}
+.est [hidden]{display:none}
 .seg.bad label{border-color:var(--red)}
 /* hoá đơn */
 .rc{position:sticky;top:56px}
@@ -211,12 +212,13 @@ Thảo Lê 0987686868
         <button class="tg" id="ht-later" aria-pressed="false">Check phí ship khi ship sau</button>
       </div>
       <div class="est" id="be-wrap">
-        <label for="be-km">Ước tính phí ship</label>
-        <div class="kin"><input type="text" id="be-km" inputmode="decimal" placeholder="Số km" aria-describedby="be-hint"></div>
-        <button class="tg" id="km-go">Đo km tới khách</button>
+        <p class="route" id="be-route"></p>
+        <label for="be-km">Quãng đường</label>
+        <div class="kin"><input type="text" id="be-km" inputmode="decimal" placeholder="Tự đo" aria-describedby="be-hint"></div>
+        <a id="be-map" target="_blank" rel="noopener">Mở Google Maps kiểm tra ↗</a>
+        <button class="tg" id="km-go" hidden>Đo lại</button>
         <label class="ck"><input type="checkbox" id="be-rush"> Trời mưa / giờ cao điểm</label>
         <label class="ck"><input type="checkbox" id="be-night"> Đêm 22h–6h</label>
-        <div id="km-set" hidden><input type="text" id="km-link" placeholder="Dán link kết nối đo km" aria-label="Link kết nối đo km" autocomplete="off"><button class="tg" id="km-save">Lưu</button></div>
         <p class="hint" id="be-hint" aria-live="polite"></p>
       </div>
       <p class="hint" id="ship-hint" style="margin-top:4px"></p>
@@ -525,6 +527,7 @@ function loadOrder() {
   // đơn cũ có lời chúc thiệp viết tay ở ô riêng: chuyển vào danh sách phụ kiện
   if ((S.card || '').trim()) S.ex['Thiệp viết tay'] = {q: 1, text: S.card};
   delete S.card;
+  if (!S.km && !S.ht) S.kmFor = ''; // lần đo trước chưa xong thì đo lại
   if (!SHIP[S.ship]) S.ship = 'jt22';
   if (!['chua', 'coc', 'full'].includes(S.pay)) S.pay = 'chua';
   cur().S = S;
@@ -546,7 +549,7 @@ function renderOrders() {
 function switchTo(id) {
   save(); D.cur = id; loadOrder();
   $('paste').value = ''; $('pinfo').textContent = ''; $('warn').textContent = ''; $('q').value = '';
-  syncForm(); renderAll(); window.scrollTo({top: 0});
+  syncForm(); renderAll(); autoKm(); window.scrollTo({top: 0});
 }
 function newOrder() {
   if (isEmpty(S)) { $('paste').focus(); return; }
@@ -764,46 +767,67 @@ const beBase = km => {
 };
 // trả về nghìn đồng, làm tròn lên; 0 = chưa nhập km
 const beFee = () => { const km = num(S.km); return km ? Math.ceil(Math.round((beBase(km) * (S.rush ? 1 + BE.rush / 100 : 1) + (S.night ? BE.night : 0)) * 100) / 100) : 0; };
-// đo km: link kết nối dạng https://script.google.com/macros/s/…/exec#mã, chỉ lưu trên máy này
-const KM_RE = /^(https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec)#(\S+)$/;
-// chạy trong Apps Script thì gọi thẳng máy chủ, khỏi cần link kết nối
-const GAS = typeof google !== 'undefined' && google.script && google.script.run;
-const gasKm = den => new Promise((ok, no) => { setTimeout(no, 25000); google.script.run.withSuccessHandler(ok).withFailureHandler(no).doKm(den); });
-const kmConn = () => GAS ? [1] : String(ls('bonde-km') || '').match(KM_RE);
-let kmBusy = 0, kmMsg = '', kmSeq = 0;
+// tự đo km từ shop tới khách, chỉ gửi địa chỉ (không gửi tên, SĐT): ArcGIS tìm toạ độ, OSRM tính đường đi
+const SHOP = {ten: '3 Đường số 2, Khu Làng Báo Chí, P. Thảo Điền', lat: 10.808527, lng: 106.733275}; // toạ độ lấy từ link Google Maps của shop
+const ROUTERS = ['https://router.project-osrm.org/route/v1/driving/', 'https://routing.openstreetmap.de/routed-car/route/v1/driving/'];
+const getJson = async u => { const x = await fetch(u, {signal: AbortSignal.timeout(10000)}); if (!x.ok) throw new Error(x.status); return x.json(); };
+const mapUrl = () => 'https://www.google.com/maps/dir/?' + new URLSearchParams({api: 1, origin: `${SHOP.lat},${SHOP.lng}`, destination: S.c.addr.trim(), travelmode: 'two-wheeler'});
+const isHouse = c => /^(PointAddress|StreetAddress|Subaddress)$/.test(c.attributes.Addr_type) && c.score >= 85;
+async function findAddr(a) {
+  const d = await getJson('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?' + new URLSearchParams({f: 'json', SingleLine: a.slice(0, 200), countryCode: 'VNM', maxLocations: 1, location: `${SHOP.lng},${SHOP.lat}`, outFields: 'Addr_type'}));
+  if (d.error) throw new Error('arcgis');
+  return d.candidates[0];
+}
+async function doKm(a) {
+  let c = await findAddr(a);
+  // không ra số nhà: thử bỏ phường/xã vì tên phường cũ và mới hay lệch
+  if (!c || !isHouse(c)) {
+    const b = a.replace(/(^|,|\s)\s*(Phường|Xã|Thị trấn)\s+[^,]+(,|$)/i, ', ').replace(/^[,\s]+|[,\s]+$/g, '');
+    if (b && b !== a) { const c2 = await findAddr(b); if (c2 && (!c || isHouse(c2))) c = c2; }
+  }
+  if (!c) return {loi: 'diachi'};
+  for (const u of ROUTERS) {
+    try {
+      const d = await getJson(`${u}${SHOP.lng},${SHOP.lat};${c.location.x},${c.location.y}?overview=false`);
+      if (d.routes && d.routes[0]) return {km: Math.max(.1, Math.round(d.routes[0].distance / 100) / 10), den: c.address, gan: !isHouse(c)};
+    } catch (e) {}
+  }
+  throw new Error('route');
+}
+const addrKey = () => fmtAddr(S.c.addr);
+let kmTimer = 0, kmBusy = 0, kmMsg = '', kmSeq = 0;
 const kmStop = () => { kmSeq++; kmBusy = 0; kmMsg = ''; };
 async function measure() {
-  const s = S, addr = s.c.addr.trim(), m = kmConn();
+  const s = S, addr = addrKey();
   kmMsg = '';
-  if (!m) { $('km-set').hidden = false; kmMsg = 'Dán link kết nối một lần cho máy này để đo km tự động.'; renderBe(); return; }
-  if (!addr) { kmMsg = 'Nhập địa chỉ khách trước khi đo.'; renderBe(); return; }
+  if (!addr) { renderBe(); return; }
   const id = ++kmSeq; kmBusy = 1;
   s.km = s.kmTo = ''; s.kmFor = addr; $('be-km').value = ''; fillBe(); renderReceipt(); save();
   let d;
-  try { d = GAS ? await gasKm(addr) : await (await fetch(m[1], {method: 'POST', body: JSON.stringify({ma: m[2], den: addr}), signal: AbortSignal.timeout(20000)})).json(); } catch (e) { d = {loi: 'mang'}; }
+  try { d = await doKm(addr); } catch (e) { d = {loi: 'mang'}; }
   if (id !== kmSeq || S !== s) return; // đã sửa km tay, đổi địa chỉ hoặc chuyển đơn khác
   kmBusy = 0;
-  if (d && d.km > 50) kmMsg = `Google hiểu địa chỉ là: ${d.den}, cách ${String(d.km).replace('.', ',')} km nên trang không tự điền phí. Kiểm tra lại địa chỉ hoặc tự nhập số km.`;
-  else if (d && d.km > 0) { s.kmGan = !!d.gan; s.km = String(d.km).replace('.', ','); s.kmTo = String(d.den || ''); $('be-km').value = s.km; $('km-set').hidden = true; }
-  else {
-    kmMsg = d && d.loi === 'lech' ? `Google hiểu nhầm sang: ${d.den}. Kiểm tra lại địa chỉ hoặc tự nhập số km.` : {ma: 'Link kết nối sai mã, dán lại link.', diachi: 'Google không tìm thấy địa chỉ này. Sửa địa chỉ hoặc tự nhập số km.'}[d && d.loi] || 'Không đo được, thử lại hoặc tự nhập số km.';
-    if (d && d.loi === 'ma') $('km-set').hidden = false;
-  }
+  if (d && d.km > 50) kmMsg = `Bản đồ hiểu địa chỉ là: ${d.den}, cách ${String(d.km).replace('.', ',')} km nên trang không tự điền phí. Kiểm tra lại địa chỉ hoặc tự nhập số km.`;
+  else if (d && d.km > 0) { s.kmGan = !!d.gan; s.km = String(d.km).replace('.', ','); s.kmTo = String(d.den || ''); $('be-km').value = s.km; }
+  else kmMsg = d.loi === 'diachi' ? 'Không tìm thấy địa chỉ này. Sửa địa chỉ, hoặc xem Google Maps rồi nhập số km.' : 'Chưa đo được, bấm Đo lại hoặc xem Google Maps rồi nhập số km.';
   fillBe(); renderReceipt(); save();
 }
 // tự đo khi chọn hoả tốc và có địa chỉ mới; không ghi đè số km hoặc phí ship nhập tay
 function autoKm() {
-  const a = S.c.addr.trim();
-  if (S.ship !== 'ht' || S.htLater || !a || !kmConn() || S.kmFor === a || (!S.kmFor && (S.km || S.ht))) return;
+  const a = addrKey();
+  if (S.ship !== 'ht' || S.htLater || a.length < 8 || S.kmFor === a || (!S.kmFor && (S.km || S.ht))) return;
   measure();
 }
 function renderBe() {
   const f = beFee();
   $('be-wrap').style.display = S.ship === 'ht' && !S.htLater ? '' : 'none';
   $('be-night').checked = !!S.night; $('be-rush').checked = !!S.rush;
-  $('km-go').disabled = !!kmBusy; $('km-go').textContent = kmBusy ? 'Đang đo…' : 'Đo km tới khách';
+  const to = S.c.addr.trim();
+  $('be-route').innerHTML = `<b>Shop:</b> ${esc(SHOP.ten)} → <b>Khách:</b> ${to ? esc(to) : '(chưa có địa chỉ)'}`;
+  $('be-map').hidden = !to; if (to) $('be-map').href = mapUrl();
+  $('km-go').hidden = !!kmBusy || !to || !!num(S.km);
   const far = num(S.km) > 50 ? 'Quãng đường hơn 50 km, kiểm tra lại địa chỉ. ' : '';
-  $('be-hint').textContent = kmBusy ? 'Đang đo quãng đường…' : kmMsg ? kmMsg : f ? `${far}${S.kmTo ? `${S.kmGan ? '⚠️ Không khớp đúng số nhà hoặc tên đường, kiểm tra lại. ' : ''}Google hiểu địa chỉ là: ${S.kmTo}. ` : ''}Ước tính ${vnd(f * 1000)} cho ${String(num(S.km)).replace('.', ',')} km. ${[S.rush && `đã cộng ${BE.rush}% mưa/cao điểm`, S.night && `đã cộng ${BE.night}k giao đêm`].filter(Boolean).join(', ').replace(/^đ/, 'Đ').replace(/$/, S.rush || S.night ? '. ' : '')}Xem app trước khi chốt.` : 'Bấm đo hoặc tự nhập số km, phí ship tự điền ở ô trên.';
+  $('be-hint').textContent = kmBusy ? 'Đang đo quãng đường…' : kmMsg ? kmMsg : f ? `${far}${S.kmTo ? `${S.kmGan ? '⚠️ Không khớp đúng số nhà, mở Google Maps kiểm tra lại. ' : ''}Bản đồ hiểu địa chỉ là: ${S.kmTo}. ` : ''}Ước tính ${vnd(f * 1000)} cho ${String(num(S.km)).replace('.', ',')} km. ${[S.rush && `đã cộng ${BE.rush}% mưa/cao điểm`, S.night && `đã cộng ${BE.night}k giao đêm`].filter(Boolean).join(', ').replace(/^đ/, 'Đ').replace(/$/, S.rush || S.night ? '. ' : '')}Xem app trước khi chốt. Bản đồ: Esri, © OpenStreetMap.` : 'Nhập địa chỉ khách, trang tự đo km và điền phí ship.';
 }
 const fillBe = () => { S.ht = beFee() ? String(beFee()) : ''; $('ht').value = S.ht; renderBe(); };
 const shipLater = () => S.ship === 'ht' && !!S.htLater;
@@ -1061,11 +1085,6 @@ document.addEventListener('click', e => {
   else if (it && b.hasAttribute('data-eng')) { it.eng = it.eng === 'none' ? 'name' : 'none'; renderAll(); if (it.eng !== 'none') document.querySelector(`[data-u="${it.u}"] [data-text]`)?.focus(); }
   else if (it && b.hasAttribute('data-efree')) { it.engFree = !it.engFree; renderAll(); }
   else if (b.id === 'km-go') measure();
-  else if (b.id === 'km-save') {
-    const v = $('km-link').value.trim();
-    if (!KM_RE.test(v)) { kmMsg = 'Link chưa đúng dạng: https://script.google.com/macros/s/…/exec#mã'; renderBe(); return; }
-    ls('bonde-km', v); $('km-link').value = ''; $('km-set').hidden = true; measure();
-  }
   else if (b.id === 'ht-later') { S.htLater = !S.htLater; syncForm(); renderReceipt(); save(); if (!S.htLater) { $('ht').focus(); autoKm(); } }
   else if (b.hasAttribute('data-xfree')) { const v = S.ex[EXTRAS[+b.closest('.ex').dataset.x].n]; v.free = !v.free; renderAll(); }
   else if (b.dataset.xq) { const e2 = EXTRAS[+b.closest('.ex').dataset.x]; const v = S.ex[e2.n] || (S.ex[e2.n] = {q: 0}); v.q = Math.max(0, v.q + +b.dataset.xq); if (!v.q) delete S.ex[e2.n]; renderExtras(); renderFree(); renderReceipt(); save(); }
@@ -1102,9 +1121,10 @@ document.addEventListener('input', e => {
   else if (el.id === 'c-addr') {
     S.c.addr = el.value;
     // địa chỉ khác lúc đo: bỏ số cũ để không báo nhầm phí
-    if (S.kmFor && S.kmFor !== el.value.trim()) { kmStop(); S.km = S.kmTo = ''; S.kmFor = '-'; $('be-km').value = ''; fillBe(); }
+    if (S.kmFor && S.kmFor !== addrKey()) { kmStop(); S.km = S.kmTo = ''; S.kmFor = '-'; $('be-km').value = ''; fillBe(); }
+    renderBe(); clearTimeout(kmTimer); kmTimer = setTimeout(autoKm, 1500); // ngừng gõ 1,5 giây thì tự đo
   }
-  else if (el.id === 'be-km') { kmStop(); S.km = el.value; S.kmFor = S.kmTo = ''; fillBe(); }
+  else if (el.id === 'be-km') { kmStop(); S.km = el.value; S.kmFor = addrKey(); S.kmTo = ''; fillBe(); }
   else if (el.id === 'ht') S.ht = el.value;
   else if (el.id === 'coc') S.coc = el.value;
   else return;
@@ -1132,7 +1152,7 @@ document.addEventListener('change', e => {
   else return;
   renderReceipt(); save();
 });
-syncForm(); renderAll();
+syncForm(); renderAll(); autoKm();
 }
 </script>
 </body>
