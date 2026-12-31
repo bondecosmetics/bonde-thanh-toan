@@ -447,6 +447,7 @@ const EXTRAS = [
   {n:'Túi giấy YSL ngang nhỏ', a:'Túi YSL đen nhỏ', k:50, bag:true, g:'Túi'}, {n:'Túi giấy YSL ngang lớn', a:'Túi YSL đen lớn', k:50, bag:true, g:'Túi'},
   {n:'Túi giấy YSL dọc nhỏ', k:50, bag:true, g:'Túi'},
   {n:'Túi giấy Dior size vừa, dây vải', a:'Túi DIOR', k:50, bag:true, g:'Túi'}, {n:'Túi giấy Dior size lớn, thắt nơ', a:'Túi giấy Dior lớn', k:60, bag:true, g:'Túi'},
+  {n:'Bao da khắc tên', a:'Bao da', k:75, eng:true, g:'Túi'}, // eng = có ô nội dung khắc
   {n:'Hộp quà YSL size nhỏ (1–2 son)', a:'Hộp quà YSL nhỏ', k:120, g:'Hộp quà'}, {n:'Hộp quà YSL size lớn (3–5 món)', a:'Hộp quà YSL Lớn', k:200, g:'Hộp quà'},
   {n:'Hộp quà nhỏ màu đen (vừa 1 cây son)', a:'Hộp quà ĐEN nhỏ đựng Son', k:80, g:'Hộp quà'}, {n:'Hộp quà nhỏ màu hồng (vừa 1 cây son)', a:'Hộp quà HỒNG nhỏ đựng Son', k:80, g:'Hộp quà'},
   {n:'Hộp quà Hoa Lan size vừa', a:'Hộp quà Hồng Hoa Lan', k:80, g:'Hộp quà'}, {n:'Hộp quà SALOVEPAS', a:'Hộp quà Salovepas', k:80, g:'Hộp quà'},
@@ -692,7 +693,7 @@ function smartParse() {
     if (qm) q = +qm[1];
     const p = findProduct(body);
     if (p) {
-      if (p.cat === 'extra') { const v = S.ex[p.n] || (S.ex[p.n] = {q: 0}); v.q += q; got.extras++; return; }
+      if (p.cat === 'extra') { const v = S.ex[p.n] || (S.ex[p.n] = {q: 0}); v.q += q; got.extras++; if (EXTRAS.some(e => e.eng && e.n === p.n)) { if (eng) v.text = eng; lastItem = v; } return; }
       lastItem = pushLine(p.n, priceOf(p.n), p.cat, 'san', q); got.items++;
       if (eng || wantEng) { lastItem.eng = /full/i.test(line) ? 'full' : 'name'; lastItem.text = eng; }
       return;
@@ -746,7 +747,7 @@ function renderExtras() {
       ${e.k ? `<button class="tg" data-xfree aria-pressed="${!!v.free}">${v.free ? 'Free ✓' : 'Free'}</button>` : ''}
       <div class="pr2">${v.free || !e.k ? 'Tặng' : vnd(e.k * 1000 * v.q)}</div>
       <div class="qty"><button data-xq="-1" aria-label="Bớt">−</button><span>${v.q}</span><button data-xq="1" aria-label="Thêm">+</button></div>
-      ${e.card ? `<textarea data-xtext rows="2" placeholder="${e.k ? 'Nội dung khắc trên thiệp' : 'Lời chúc viết trên thiệp'}" aria-label="Nội dung ${esc(e.n)}">${esc(v.text || '')}</textarea>` : ''}</div>`).join('');
+      ${e.card || e.eng ? `<textarea data-xtext rows="2" placeholder="${e.eng ? 'Nội dung khắc, VD: 1A_Bondé' : e.k ? 'Nội dung khắc trên thiệp' : 'Lời chúc viết trên thiệp'}" aria-label="Nội dung ${esc(e.n)}">${esc(v.text || '')}</textarea>` : ''}</div>`).join('');
 }
 function renderFree() {
   const n = S.items.reduce((a, i) => a + i.q, 0);
@@ -772,7 +773,7 @@ function lines() {
     if (dc.d) out.push({t: `Giảm giá${dc.pct ? ' ' + dc.pct + '%' : ''}`, p: -dc.d, disc: true});
     if (it.eng !== 'none') out.push({t: ENG[it.eng][0] + (it.q > 1 ? ' x' + it.q : ''), p: it.engFree ? 0 : ENG[it.eng][1] * 1000 * it.q, free: !!it.engFree, sub: engSub(it)});
   });
-  EXTRAS.forEach(e => { const v = S.ex[e.n]; if (v && v.q) out.push({t: `${e.n}${v.q > 1 ? ' x' + v.q : ''}`, p: v.free ? 0 : e.k * 1000 * v.q, free: !!v.free || !e.k, sub: e.card ? `Nội dung thiệp: ${(v.text || '').trim() || '(chưa nhập)'}` : ''}); });
+  EXTRAS.forEach(e => { const v = S.ex[e.n]; if (v && v.q) out.push({t: `${e.n}${v.q > 1 ? ' x' + v.q : ''}`, p: v.free ? 0 : e.k * 1000 * v.q, free: !!v.free || !e.k, sub: e.card || e.eng ? `Nội dung ${e.eng ? 'khắc' : 'thiệp'}: ${(v.text || '').trim() || '(chưa nhập)'}` : ''}); });
   if (S.freeBag) out.push({t: S.freeBag, p: 0, free: true});
   return out;
 }
@@ -932,7 +933,7 @@ ${items}
 }
 // Lưu ý khắc tên chỉ thêm khi đơn có khắc; lời dặn quay video và cảm ơn luôn có
 function msgKhach(T) {
-  const khac = S.items.some(i => i.eng !== 'none');
+  const khac = S.items.some(i => i.eng !== 'none') || EXTRAS.some(e => e.eng && S.ex[e.n] && S.ex[e.n].q);
   return `BONDÉ XÁC NHẬN ĐƠN HÀNG 💌
 
 ${body(T)}${khac ? `
